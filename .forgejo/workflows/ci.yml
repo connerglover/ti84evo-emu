@@ -89,7 +89,7 @@ jobs:
           cargo test --locked -p armv8m --features difftest
       - name: Upload failed GUI snapshots
         if: failure() && runner.os == 'Windows'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: https://code.forgejo.org/forgejo/upload-artifact@v5 # GitHub's v4+ refuses non-github.com servers
         with:
           name: gui-snapshot-diffs
           path: apps/evo-gui/tests/snapshots/*.png
