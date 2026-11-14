@@ -1,7 +1,7 @@
 name: Windows package
 
-# Called by CI only after both platform jobs pass. Main/manual runs upload an
-# artifact; v* tag runs also publish it as a GitHub Release.
+# Called by CI after the Windows checks pass (Linux runs on Forgejo). Main/manual runs upload an
+# artifact; v* tag runs also publish it to the release on Forgejo and GitHub.
 on:
   workflow_call:
 
@@ -49,10 +49,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           archive: false
-      - name: Publish tagged release
+      - name: Publish the tagged release (Forgejo and GitHub)
         if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
-        with:
-          files: dist/${{ env.ZIP_NAME }}.zip
-          fail_on_unmatched_files: true
-          generate_release_notes: true
+        shell: bash
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/publish-release.sh "$GITHUB_REF_NAME" "dist/$ZIP_NAME.zip"

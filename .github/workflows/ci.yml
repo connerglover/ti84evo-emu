@@ -1,4 +1,7 @@
-name: CI
+name: CI (Windows)
+
+# The Linux checks and the main repository are on Forgejo (git.connerglover.com);
+# this mirror runs the Windows checks and builds the Windows package.
 
 on:
   push:
@@ -23,13 +26,9 @@ jobs:
     name: ${{ matrix.name }}
     timeout-minutes: 30
     strategy:
-      # A Linux failure must not cancel the independent Windows result.
       fail-fast: false
       matrix:
         include:
-          - name: Linux
-            os: ubuntu-24.04
-            features: ""
           - name: Windows
             os: windows-2025
             features: --features evo-gui/snapshots
