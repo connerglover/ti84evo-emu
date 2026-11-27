@@ -10,8 +10,8 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use evo_core::{
-    CPU_HZ, Frame, KeyAction, Machine, NvError, NvState, StopReason, UartPort, parse_key_script,
-    write_atomic,
+    CPU_HZ, Frame, KeyAction, Machine, NvError, NvState, StopReason, UartPort, WatchKinds,
+    WatchRange, parse_key_script, write_atomic,
 };
 use evo_image::{Bundle, Layout};
 
@@ -23,6 +23,7 @@ pub struct RunArgs {
     pub trace: bool,
     pub trace_range: Option<Range<u32>>,
     pub breaks: Vec<u32>,
+    pub watch_writes: Vec<u32>,
     pub unmapped_out: Option<PathBuf>,
     pub gdb: Option<u16>,
     /// Stream UART0 TX to stdout.
@@ -374,6 +375,24 @@ fn run_machine(machine: &mut Machine, args: &RunArgs, interrupt: &AtomicBool) ->
     machine
         .breakpoints
         .extend(args.breaks.iter().map(|a| a & !1));
+    if !args.watch_writes.is_empty() {
+        let ranges = args
+            .watch_writes
+            .iter()
+            .map(|&start| WatchRange {
+                start,
+                len: 4,
+                kinds: WatchKinds {
+                    write: true,
+                    ..WatchKinds::default()
+                },
+            })
+            .collect();
+        if let Err(e) = machine.set_watchpoints(ranges) {
+            eprintln!("evo-cli: watchpoint: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
     let mut uarts = UartSink {
         print: args.uart,
         ..UartSink::default()
@@ -610,6 +629,12 @@ fn summary(
     if let StopReason::Bkpt { imm, .. } = stop {
         write!(out, " imm=0x{imm:02x}")?;
     }
+    if let StopReason::Watchpoint {
+        addr, dir, value, ..
+    } = stop
+    {
+        write!(out, " addr=0x{addr:08x} dir={dir:?} value=0x{value:08x}")?;
+    }
     writeln!(out)?;
     notes(out, m, stop == StopReason::Idle)
 }
@@ -742,6 +767,7 @@ mod tests {
             trace: false,
             trace_range: None,
             breaks: Vec::new(),
+            watch_writes: Vec::new(),
             unmapped_out: None,
             gdb: None,
             uart: false,
