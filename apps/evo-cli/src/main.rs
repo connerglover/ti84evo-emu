@@ -75,6 +75,9 @@ enum Command {
         /// Stop after a guest write touching the four bytes at ADDR. Repeatable.
         #[arg(long = "watch-write", value_name = "ADDR", value_parser = run::parse_addr)]
         watch_writes: Vec<u32>,
+        /// Stop after a guest read inside A..B (B exclusive). Repeatable.
+        #[arg(long = "watch-read", value_name = "A..B", value_parser = run::parse_range)]
+        watch_reads: Vec<Range<u32>>,
         /// Write the unmapped-access log as a markdown table to FILE.md.
         #[arg(long, value_name = "FILE.md")]
         unmapped_out: Option<PathBuf>,
@@ -212,6 +215,7 @@ fn main() -> ExitCode {
             trace_range,
             breaks,
             watch_writes,
+            watch_reads,
             unmapped_out,
             gdb,
             uart,
@@ -233,6 +237,7 @@ fn main() -> ExitCode {
             trace_range,
             breaks,
             watch_writes,
+            watch_reads,
             unmapped_out,
             gdb,
             uart,
@@ -375,6 +380,7 @@ mod tests {
             trace_range,
             breaks,
             watch_writes,
+            watch_reads,
             unmapped_out,
             gdb,
             uart,
@@ -408,6 +414,7 @@ mod tests {
         assert_eq!(trace_range, None);
         assert!(breaks.is_empty());
         assert!(watch_writes.is_empty());
+        assert!(watch_reads.is_empty());
         assert_eq!(unmapped_out, None);
         assert_eq!(gdb, None);
         assert!(!uart);
@@ -432,6 +439,8 @@ mod tests {
             "44bc90",
             "--watch-write",
             "0x200a75e0",
+            "--watch-read",
+            "0x201008c0..0x20104988",
             "--unmapped-out",
             "log.md",
             "--uart",
@@ -457,6 +466,7 @@ mod tests {
             trace_range,
             breaks,
             watch_writes,
+            watch_reads,
             unmapped_out,
             gdb,
             uart,
@@ -477,6 +487,7 @@ mod tests {
         assert_eq!(trace_range, Some(0x100b_0000..0x100c_0000));
         assert_eq!(breaks, [0x100b_1adc, 0x0044_bc90]);
         assert_eq!(watch_writes, [0x200a_75e0]);
+        assert_eq!(watch_reads, [0x2010_08c0..0x2010_4988]);
         assert_eq!(unmapped_out, Some(PathBuf::from("log.md")));
         assert_eq!(gdb, None);
         assert!(uart);

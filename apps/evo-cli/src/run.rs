@@ -24,6 +24,7 @@ pub struct RunArgs {
     pub trace_range: Option<Range<u32>>,
     pub breaks: Vec<u32>,
     pub watch_writes: Vec<u32>,
+    pub watch_reads: Vec<Range<u32>>,
     pub unmapped_out: Option<PathBuf>,
     pub gdb: Option<u16>,
     /// Stream UART0 TX to stdout.
@@ -375,8 +376,8 @@ fn run_machine(machine: &mut Machine, args: &RunArgs, interrupt: &AtomicBool) ->
     machine
         .breakpoints
         .extend(args.breaks.iter().map(|a| a & !1));
-    if !args.watch_writes.is_empty() {
-        let ranges = args
+    if !args.watch_writes.is_empty() || !args.watch_reads.is_empty() {
+        let ranges: Vec<_> = args
             .watch_writes
             .iter()
             .map(|&start| WatchRange {
@@ -387,6 +388,14 @@ fn run_machine(machine: &mut Machine, args: &RunArgs, interrupt: &AtomicBool) ->
                     ..WatchKinds::default()
                 },
             })
+            .chain(args.watch_reads.iter().map(|range| WatchRange {
+                start: range.start,
+                len: range.end - range.start,
+                kinds: WatchKinds {
+                    read: true,
+                    ..WatchKinds::default()
+                },
+            }))
             .collect();
         if let Err(e) = machine.set_watchpoints(ranges) {
             eprintln!("evo-cli: watchpoint: {e}");
@@ -768,6 +777,7 @@ mod tests {
             trace_range: None,
             breaks: Vec::new(),
             watch_writes: Vec::new(),
+            watch_reads: Vec::new(),
             unmapped_out: None,
             gdb: None,
             uart: false,
