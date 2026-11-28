@@ -64,6 +64,9 @@ const NS_ALIAS_START: u32 = 0xE002_0000;
 const NS_ALIAS_END: u32 = 0xE002_FFFF;
 const NS_ALIAS_OFFSET: u32 = 0x0002_0000;
 
+// The emulator has no ITM trace sink. The OS probes this register while
+// deciding whether to emit trace output; its disabled value is zero.
+const ITM_TCR: u32 = 0xE000_0E80;
 const SCS_START: u32 = 0xE000_E000;
 const SCS_END: u32 = 0xE000_EFFF;
 const ICTR: u32 = 0xE000_E004;
@@ -271,7 +274,9 @@ impl Cpu {
             return None;
         }
         let (word, view) = host_view(addr, sec);
-        if (SCS_START..=SCS_END).contains(&word) {
+        if word == ITM_TCR {
+            Some(0)
+        } else if (SCS_START..=SCS_END).contains(&word) {
             self.scs_reg_peek(word, view)
         } else {
             None
@@ -312,7 +317,9 @@ impl Cpu {
         if word == SYSTICK {
             return Some(self.scs.systick.get_mut(view).read(0));
         }
-        if (SCS_START..=SCS_END).contains(&word) {
+        if word == ITM_TCR {
+            Some(0)
+        } else if (SCS_START..=SCS_END).contains(&word) {
             self.scs_reg_peek(word, view)
         } else {
             None
@@ -668,5 +675,22 @@ impl Cpu {
             .into_iter()
             .filter_map(|sec| self.scs.systick.get(sec).cycles_to_interrupt())
             .min()
+    }
+}
+
+#[cfg(test)]
+mod itm_tests {
+    use super::*;
+
+    #[test]
+    fn disabled_itm_control_read_is_known_in_both_views() {
+        let mut cpu = Cpu::new();
+        for sec in [Sec::Secure, Sec::NonSecure] {
+            cpu.regs.sec = sec;
+            assert_eq!(cpu.ppb_read32(ITM_TCR), 0);
+            assert_eq!(cpu.ppb_peek32(ITM_TCR, sec), Some(0));
+        }
+        assert!(cpu.take_ppb_misses().is_empty());
+        assert_eq!(cpu.ppb_peek32(ITM_TCR + 4, Sec::NonSecure), None);
     }
 }

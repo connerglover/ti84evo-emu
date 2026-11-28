@@ -14,15 +14,26 @@ The [isolated long transfer GET discrepancy](usb.md) is a different USB
 operation from the reported module upload. Do not adjust USB behavior based
 on the module result alone.
 
-The FlowEVO `--unmapped-out` capture after its answer-form replay contains
-11 distinct addresses. Guest firmware read `0xE0000E80` 133 times.
-[Arm identifies this address as ITM_TCR](https://developer.arm.com/community/arm-community-blogs/b/tools-software-ides-blog/posts/trace-cortex-m-software-with-the-instruction-trace-macrocell-itm);
-the current CPU model
-returns zero and records an unimplemented PPB read. This is a concrete
-modeling gap, but the real calculator's ITM configuration and read value are
-not measured. Keep the diagnostic visible until a register model can be
-justified by hardware or firmware evidence. The other observed misses
-include the deliberate external PPB access documented in `security.md`.
+The earlier FlowEVO `--unmapped-out` capture contained 11 distinct addresses.
+Guest firmware read `0xE0000E80` 133 times.
+[Arm identifies this address as ITM_TCR](https://developer.arm.com/community/arm-community-blogs/b/tools-software-ides-blog/posts/trace-cortex-m-software-with-the-instruction-trace-macrocell-itm).
+The CPU model now exposes a known zero read for this register because the
+emulator has no ITM trace sink. Writes remain unimplemented and logged, so
+trace activation is not falsely claimed. A fresh boot of OS 7.1.0.4421 from
+the same FlowEVO flash reached idle with zero resets and **10** unmapped
+addresses; ITM_TCR was absent from that report. All 17 `armv8m` library tests
+and the FlowEVO answer-form replay passed after the change. This improves
+guest-facing PPB diagnostics without establishing the physical calculator's
+ITM configuration or read value. The remaining misses include the deliberate
+external PPB access documented in `security.md`.
+
+Reproduce the bounded fresh-boot check with a provisioned flash containing
+the OS image (replace the paths with your own):
+
+```text
+evo-cli run TI84Evo_Bundle_7.1.0.4421.84b2 --flash-file calc.flash \
+  --max-cycles 3000000000 --unmapped-out unmapped.md
+```
 
 When new FlowEVO calculator results arrive, compare the same guest sequence
 and record exact key sequence, OS version, saved state/flash hashes, screen
