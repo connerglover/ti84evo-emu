@@ -8,11 +8,14 @@ behavior, not device traces. Keep them separate from guest firmware evidence.
 | --- | --- | --- | --- |
 | Long loading-screen boot | SmartPad hook and theme gone; archived `EV2CODE` and `EV2DATA` retained | `demo/flowce/validate_phase7_coldboot.py` in `evo-jailbreak`; core `power_cycle_keeps_nv_and_restarts_the_rest` | Matches visible retained flash and cleared RAM; off-time threshold unverified |
 | 431,044-byte OS allocation | `NATIVE 42`, normal SmartPad, `NATIVE 91`, normal SmartPad | `demo/flowce/validate_owned_arena_callback.py` and the bounded kit | Matches one short allocation/release cycle; long-session behavior unverified |
-| 2,025,399-byte module upload | `XIPCHK` returned `NATIVE 42`; SmartPad was normal | `demo/flowce/validate_xip_transfer_probe.py` checks present, missing and shifted Archive placements | Matches transfer and full-image hash readback; native execution unverified |
+| 2,025,399-byte module upload | Initial `XIPCHK` pass report was corrected: the module had not installed. TI Connect Evo called it invalid; WebTILP transferred it without warnings. `XIPALN` then returned `NATIVE 40`, and SmartPad was normal | `demo/flowce/validate_xip_alignment_probe.py` checks present, missing and shifted Archive placements | Physical and guest readback agree on one full-image FNV match at address mod 4 = 0; TI Connect Evo's rejection is a host-client difference |
+| Full-image first key | `FLOWRUN` returned `NATIVE 42`; SmartPad showed the FlowEVO splash; pressing 5 caused a black screen, TI startup and `RAM Cleared`. An earlier cos press was recalled with the same result. SmartPad recovered and the large carrier remained listed | `demo/flowce/validate_flowevo_splash_keys.py` reached the editor after both keys with zero resets; `validate_flowevo_hardware_launcher.py` also traced native `main1` and normal Quit | Emulator misses a physical failure after splash; the failing device or CPU path is not yet known |
+| Splash-exit isolation | Physical result pending | `demo/flowce/validate_splash_exit_isolation.py` skipped exactly one native call, accepted 5, reached editor and normally quit; unpatched control entered the call | Controlled diagnostic ready; emulator success cannot identify the hardware reset cause |
 
 The [isolated long transfer GET discrepancy](usb.md) is a different USB
-operation from the reported module upload. Do not adjust USB behavior based
-on the module result alone.
+operation from the module upload. The large-file rejection was observed in
+TI Connect Evo before the WebTILP transfer; do not attribute it to the
+emulated calculator USB device without a matching client trace.
 
 The earlier FlowEVO `--unmapped-out` capture contained 11 distinct addresses.
 Guest firmware read `0xE0000E80` 133 times.
