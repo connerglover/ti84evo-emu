@@ -269,6 +269,53 @@ fn state_roundtrip() {
 }
 
 #[test]
+fn battery_comparator_tracks_guest_threshold_and_old_states_load() {
+    let mut h = DevHarness::new();
+    let mut g = Gpio::new();
+    set_input(&mut h, &mut g, 11, Some(true));
+    let threshold_pins = (1 << 5) | (1 << 7) | (1 << 12);
+    h.write(&mut g, DIR, 4, threshold_pins);
+    h.with_ctx(|ctx| g.set_battery_cutoff(Some(4), ctx));
+    assert!(!g.pin_level(11), "code 0 is above cutoff 4");
+    h.write(&mut g, DATA_OUT, 4, 1 << 5);
+    assert!(g.pin_level(11), "code 4 passes cutoff 4");
+    h.write(&mut g, DATA_OUT, 4, (1 << 7) | (1 << 12));
+    assert!(!g.pin_level(11), "code 3 fails cutoff 4");
+    h.write(&mut g, DATA_OUT, 4, threshold_pins);
+    assert!(g.pin_level(11), "code 7 passes cutoff 4");
+
+    let profile = g.save();
+    let mut restored = Gpio::new();
+    restored.load(&profile).unwrap();
+    assert!(restored.pin_level(11), "cutoff survives a save state");
+    h.reset(&mut restored, ResetKind::System);
+    h.write(&mut restored, DIR, 4, threshold_pins);
+    h.write(&mut restored, DATA_OUT, 4, threshold_pins);
+    assert!(
+        restored.pin_level(11),
+        "system reset keeps the host profile"
+    );
+    h.with_ctx(|ctx| restored.set_battery_cutoff(Some(8), ctx));
+    assert!(restored.pin_level(11), "cutoff 8 passes every threshold");
+    h.with_ctx(|ctx| restored.set_battery_cutoff(Some(0), ctx));
+    assert!(!restored.pin_level(11), "cutoff 0 fails every threshold");
+
+    // The old postcard fields alone must remain a valid saved device state.
+    let old_state = evo_hw::save_serde(&g);
+    restored.load(&old_state).unwrap();
+    assert!(
+        restored.pin_level(11),
+        "old states use the driven high input"
+    );
+    h.with_ctx(|ctx| restored.set_battery_cutoff(Some(4), ctx));
+    set_input(&mut h, &mut restored, 11, Some(true));
+    assert!(
+        restored.pin_level(11),
+        "explicit pin input clears the profile"
+    );
+}
+
+#[test]
 fn soc_attaches_gpio() {
     let mut map = MemoryMap::new();
     evo_hw::soc::attach(&mut map);

@@ -6,7 +6,9 @@
 //!
 //! A pin's level is its output bit when it is an output (DIR = 1); for an input, the host
 //! level if the host drives it ([`Gpio::set_input`]), else its pull (PULL_SEL bit when
-//! PULL_EN is set), else 0. After every register write and every host input change, each
+//! PULL_EN is set), else 0. Pin 11 can instead follow an optional synthetic battery
+//! comparator profile selected with [`Gpio::set_battery_cutoff`]. After every register write
+//! and every host input change, each
 //! pin's interrupt latch is updated from its old and new level: level mode (INT_TYPE = 1)
 //! latches while level == INT_POL; edge mode latches on a rising edge if INT_POL or INT_BOTH,
 //! on a falling edge if !INT_POL or INT_BOTH. IRQ 24 = `latch & INT_EN != 0`.
@@ -15,12 +17,13 @@
 //! `power-hold released` and [`Gpio::take_power_off`] reports it once.
 //!
 //! A System reset returns every register (and the latch) to 0 but keeps the host input
-//! levels (what is wired to the pins does not change); PowerOn clears those too. A pending
+//! levels and any synthetic comparator profile (what is wired to the pins does not change);
+//! PowerOn clears those too. A pending
 //! power-off report is kept across a System reset.
 
 use serde::{Deserialize, Serialize};
 
-use crate::{DevCtx, Device, RegView, ResetKind, StateError, load_serde, save_serde};
+use crate::{DevCtx, Device, RegView, ResetKind, StateError, save_serde};
 
 /// Number of pins.
 pub const GPIO_PINS: u8 = 13;
@@ -63,6 +66,10 @@ pub struct Gpio {
     /// Pins the host drives, and their levels.
     ext_driven: u32,
     ext_level: u32,
+    /// Optional synthetic comparator profile for pin 11. Kept outside the
+    /// original postcard fields so existing save states still load.
+    #[serde(skip)]
+    battery_cutoff: Option<u8>,
     /// Pin 1 was released (output high → low) and the host has not been told yet.
     power_off: bool,
 }
@@ -81,6 +88,9 @@ impl Gpio {
             return;
         }
         let old = self.levels();
+        if pin == 11 {
+            self.battery_cutoff = None;
+        }
         let b = 1 << pin;
         match level {
             Some(l) => {
@@ -92,6 +102,19 @@ impl Gpio {
                 self.ext_level &= !b;
             }
         }
+        self.update(old, ctx);
+    }
+
+    /// Model pin 11 as a comparator against the 3-bit threshold selected on
+    /// output pins 5, 7, and 12. The firmware probes code 7 first as its
+    /// lowest threshold; the synthetic rank counts from that end. A cutoff
+    /// of 0 fails every threshold; 8 passes every threshold. This is not a
+    /// measured voltage.
+    /// `None` restores the explicitly driven or pulled input level.
+    pub fn set_battery_cutoff(&mut self, cutoff: Option<u8>, ctx: &mut DevCtx<'_>) {
+        assert!(cutoff.is_none_or(|n| n <= 8), "battery cutoff must be 0..8");
+        let old = self.levels();
+        self.battery_cutoff = cutoff;
         self.update(old, ctx);
     }
 
@@ -113,7 +136,14 @@ impl Gpio {
     /// Every pin's level, bit `p` for pin `p`.
     fn levels(&self) -> u32 {
         let pull = self.pull_en & self.pull_sel & !self.ext_driven;
-        let input = (self.ext_level & self.ext_driven) | pull;
+        let mut input = (self.ext_level & self.ext_driven) | pull;
+        if let Some(cutoff) = self.battery_cutoff {
+            let outputs = self.out & self.dir;
+            let threshold =
+                (((outputs >> 5) & 1) << 2) | (((outputs >> 7) & 1) << 1) | ((outputs >> 12) & 1);
+            let strength = 7 - threshold;
+            input = (input & !(1 << 11)) | (u32::from(strength < u32::from(cutoff)) << 11);
+        }
         ((self.out & self.dir) | (input & !self.dir)) & PIN_MASK
     }
 
@@ -196,13 +226,19 @@ impl Device for Gpio {
     }
 
     fn reset(&mut self, kind: ResetKind, ctx: &mut DevCtx<'_>) {
-        let (ext_driven, ext_level, power_off) = match kind {
-            ResetKind::System => (self.ext_driven, self.ext_level, self.power_off),
-            ResetKind::PowerOn => (0, 0, false),
+        let (ext_driven, ext_level, battery_cutoff, power_off) = match kind {
+            ResetKind::System => (
+                self.ext_driven,
+                self.ext_level,
+                self.battery_cutoff,
+                self.power_off,
+            ),
+            ResetKind::PowerOn => (0, 0, None, false),
         };
         *self = Gpio {
             ext_driven,
             ext_level,
+            battery_cutoff,
             power_off,
             ..Gpio::new()
         };
@@ -210,12 +246,20 @@ impl Device for Gpio {
     }
 
     fn save(&self) -> Vec<u8> {
-        save_serde(self)
+        let mut state = save_serde(self);
+        if let Some(cutoff) = self.battery_cutoff {
+            state.extend_from_slice(&[0xB1, cutoff]);
+        }
+        state
     }
 
     fn load(&mut self, state: &[u8]) -> Result<(), StateError> {
-        let mut s = self.clone();
-        load_serde(&mut s, state)?;
+        let (mut s, rest) = postcard::take_from_bytes::<Gpio>(state)?;
+        s.battery_cutoff = match rest {
+            [] => None,
+            [0xB1, cutoff @ 0..=8] => Some(*cutoff),
+            _ => return Err(StateError::Mismatch("invalid GPIO battery state".into())),
+        };
         for r in [
             &mut s.out,
             &mut s.dir,

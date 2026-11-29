@@ -100,6 +100,15 @@ impl Machine {
         self.with_dev("gpio", |g: &mut Gpio, ctx| g.set_input(pin, level, ctx));
     }
 
+    /// Select a synthetic battery comparator rank for GPIO pin 11. `0`
+    /// fails all eight threshold codes; `8` passes all. `None` restores the
+    /// normal externally driven pin level. The rank is not a battery voltage.
+    pub fn set_battery_cutoff(&mut self, cutoff: Option<u8>) {
+        self.with_dev("gpio", |g: &mut Gpio, ctx| {
+            g.set_battery_cutoff(cutoff, ctx)
+        });
+    }
+
     /// Press or release `key` (`docs/hardware/keypad.md`). A matrix key latches in its row
     /// register, sets the key-down status and schedules a scan (IRQ 13 when the guest unmasked
     /// it); the ON key pulses IRQ 0 on press. Held keys survive a System reset. A matrix

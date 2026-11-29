@@ -77,6 +77,18 @@ then enabled.
 | 9 | in | BSP 0x001147d4, IRQ mode 4 | **charger status**: low = charging/USB power (with HW-config +0x12 = 0, as on the emulated unit). The POWER state machine's "Check State" (0x00152eb4) then reports "Battery Charging" and the BSP shows its charging animation instead of launching the OS. The board drives it **high** |
 | 11 | in | BSP 0x0010542c (read via `gpio_read(11)`) and the threshold ladder 0x00152f06..; IRQ modes 2/3 | **battery comparator output**: high = the battery is above the threshold set on pins 5/7/12. All-low reads as level 7 → "Battery Critical" (the "Low Battery" screen). The board drives it **high** (level 0, full) |
 
+The default board input stays high, matching the observed full-battery boot.
+For guest diagnostics, `evo-cli run --battery-cutoff N` selects a synthetic
+comparator rank from 0 to 8 after any saved state is loaded. The 3-bit code
+is `(pin5 << 2) | (pin7 << 1) | pin12`; pin 11 reads high when `7 - code` is
+less than `N`. The firmware samples code 7 first as its lowest threshold.
+Thus 0 fails all codes and 8 passes all codes. This models the
+firmware's threshold selection and comparator response, **not** a measured
+voltage, discharge curve, or calibrated level on physical hardware. An
+explicit host drive of pin 11 clears the synthetic profile. Older save states
+remain readable; a new state with a selected rank retains it across a System
+reset.
+
 Excerpt (secure handler, 0x100b0f80..):
 ```
 ldr  r1, [r1, #0]      ; base

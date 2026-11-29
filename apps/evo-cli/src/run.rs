@@ -43,6 +43,10 @@ pub struct RunArgs {
     pub after: Option<u64>,
     /// Key presses and releases, in script order (times never decrease).
     pub keys: Vec<KeyAction>,
+    /// Synthetic battery comparator cutoff applied after loading a state.
+    pub battery_cutoff: Option<u8>,
+    /// Print the GPIO register state at the stop condition.
+    pub gpio_state: bool,
     /// `--usb-get URI`: connect over USB and download this resource instead of running.
     pub usb_get: Option<String>,
     /// `--usb-out FILE`: where the download is written (default stdout).
@@ -295,6 +299,9 @@ fn run(args: RunArgs, interrupt: &AtomicBool) -> ExitCode {
         eprintln!("evo-cli: {}: {e}", path.display());
         return ExitCode::FAILURE;
     }
+    if let Some(cutoff) = args.battery_cutoff {
+        machine.set_battery_cutoff(Some(cutoff));
+    }
     if let Some(bytes) = &uart_in {
         machine.inject_uart_rx(UartPort::Uart0, bytes);
     }
@@ -302,6 +309,17 @@ fn run(args: RunArgs, interrupt: &AtomicBool) -> ExitCode {
         return usb_get(&mut machine, &args.clone_for_usb(uri));
     }
     let code = run_machine(&mut machine, &args, interrupt);
+    if args.gpio_state
+        && let Some(gpio) = machine.peripherals().into_iter().find(|d| d.name == "gpio")
+    {
+        let read = |name: &str| gpio.regs.iter().find(|r| r.name == name).map(|r| r.value);
+        eprintln!(
+            "gpio: out={:#x} in={:#x} dir={:#x}",
+            read("data_out").unwrap_or(0),
+            read("data_in").unwrap_or(0),
+            read("dir").unwrap_or(0),
+        );
+    }
     if machine.take_power_off() {
         eprintln!("power: off (GPIO pin 1 released)");
     }
@@ -788,6 +806,8 @@ mod tests {
             screenshot: None,
             after: None,
             keys: Vec::new(),
+            battery_cutoff: None,
+            gpio_state: false,
             usb_get: None,
             usb_out: None,
             usb_jitter: None,

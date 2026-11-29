@@ -144,6 +144,13 @@ enum Command {
             value_parser = run::parse_keys
         )]
         keys: Option<run::KeyScript>,
+        /// Synthetic comparator rank 0..8 for battery GPIO pin 11, applied
+        /// after --load-state. It is a threshold code, not a voltage or charge percent.
+        #[arg(long, value_name = "0..8", value_parser = clap::value_parser!(u8).range(0..=8))]
+        battery_cutoff: Option<u8>,
+        /// Print the GPIO output, input, and direction registers at the stop.
+        #[arg(long)]
+        gpio_state: bool,
         /// Instead of running to a stop condition, connect over USB and download
         /// the resource at URI (e.g. `hh01/inf/res?name=directory`), then write the raw
         /// bytes to --usb-out and exit. Boots the guest to the OS first.
@@ -226,6 +233,8 @@ fn main() -> ExitCode {
             screenshot,
             after,
             keys,
+            battery_cutoff,
+            gpio_state,
             usb_get,
             usb_out,
             usb_jitter,
@@ -248,6 +257,8 @@ fn main() -> ExitCode {
             screenshot,
             after,
             keys: keys.map(|k| k.0).unwrap_or_default(),
+            battery_cutoff,
+            gpio_state,
             usb_get,
             usb_out,
             usb_jitter,
@@ -391,6 +402,8 @@ mod tests {
             screenshot,
             after,
             keys,
+            battery_cutoff,
+            gpio_state,
             usb_get,
             usb_out,
             usb_jitter,
@@ -404,6 +417,8 @@ mod tests {
         assert_eq!(save_state, None);
         assert_eq!(after, None);
         assert_eq!(keys, None);
+        assert_eq!(battery_cutoff, None);
+        assert!(!gpio_state);
         assert_eq!(usb_get, None);
         assert_eq!(usb_out, None);
         assert_eq!(usb_jitter, None);
@@ -420,6 +435,19 @@ mod tests {
         assert!(!uart);
         assert_eq!(uart_in, None);
         assert_eq!(flash_file, None);
+    }
+
+    #[test]
+    fn run_battery_cutoff_accepts_only_comparator_ranks() {
+        let cli = Cli::try_parse_from(["evo-cli", "run", "os.84b2", "--battery-cutoff", "4"])
+            .expect("valid rank");
+        let Command::Run { battery_cutoff, .. } = cli.command else {
+            panic!("not run");
+        };
+        assert_eq!(battery_cutoff, Some(4));
+        assert!(
+            Cli::try_parse_from(["evo-cli", "run", "os.84b2", "--battery-cutoff", "9",]).is_err()
+        );
     }
 
     #[test]
